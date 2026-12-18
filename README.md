@@ -42,12 +42,15 @@ uv run archive-record --cache-dir /mnt/data/nwp-archive-cache
   at WARNING and the check-in does nothing.
 - `deploy/` holds three systemd user services and their timers (DWD, MOGREPS-UK, and MOGREPS-G),
   sized for an 8 GB virtual machine. Copy them to `~/.config/systemd/user/`, and copy
-  `deploy/nwp-archive.env.example` to `~/.config/nwp-archive.env` and fill it in. Run
+  `deploy/nwp-archive.env.example` to `~/.config/nwp-archive.env` and fill it in. Then run
+  `systemctl --user daemon-reload`, enable the three timers with `systemctl --user enable --now`
+  followed by `nwp-archive.timer nwp-archive-mogreps.timer nwp-archive-mogreps-g.timer`, and run
   `loginctl enable-linger` so that they run while nobody is logged in.
 - **The services take turns.** Each waits for one shared lock (`flock` on
-  `$XDG_RUNTIME_DIR/nwp-archive-recorders.lock`) before its cycle starts, so their memory peaks never
-  add up. Each is limited to `MemoryHigh=5G` and `MemoryMax=6G`. `ARCHIVE_CACHE_ROOT` (default
-  `/mnt/data`) is the folder that holds their cache directories.
+  `$XDG_RUNTIME_DIR/nwp-archive-recorders.lock`) before its cycle starts, so their memory peaks
+  never add up. MOGREPS-UK and MOGREPS-G are limited to `MemoryHigh=5G` and `MemoryMax=6G`, DWD to
+  5.5G and 6.5G, each with at most 2G of swap, and a cycle is killed after 3 hours.
+  `ARCHIVE_CACHE_ROOT` (default `/mnt/data`) is the folder that holds their cache directories.
 
 Each cycle logs one line per examined run to standard output: the product, the init time, the
 number of files expected and received, and the state (`waiting`, `complete`, `partial`, or

@@ -22,9 +22,10 @@ ExecStart=/usr/bin/flock %t/nwp-archive-recorders.lock %h/dev/nwp-archivist/.ven
 # A hung cycle is killed after 3 hours, including any wait for the shared lock.
 TimeoutStartSec=3h
 # MOGREPS-G's crop is far smaller per file than MOGREPS-UK's; it peaked at 1.1 GB on the
-# workstation. The limits match the other services, as only one runs at a time.
+# workstation. The limits match the MOGREPS-UK service, as only one service runs at a time.
 MemoryHigh=5G
 MemoryMax=6G
+MemorySwapMax=2G
 TasksMax=512
 # Each worker process would start one numerical-library thread per core, which exhausted the task
 # limit.

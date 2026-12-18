@@ -206,6 +206,9 @@ def build_mogreps_recorder(
         sleep=lambda _seconds: None,
         jitter=lambda: 0.0,
     )
+    # A floor of 1 MiB, not the recorder's 10 GiB, so that a small /tmp (a 3.8 GiB RAM disk on
+    # Ubuntu 26.04) does not raise disk_low faults; the disk_low tests fake the free space instead.
+    config_overrides.setdefault("min_free_bytes", 1024**2)
     config = RecorderConfig(
         store=StoreLocation(root=str(tmp_path / "store")),
         cache_dir=tmp_path / "cache",

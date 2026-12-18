@@ -47,19 +47,30 @@ def test_the_services_take_turns_through_one_shared_lock() -> None:
         assert _setting(service, "ExecStart").startswith(SHARED_LOCK)
 
 
+def _gib(size: str) -> float:
+    assert size.endswith("G"), size
+    return float(size.removesuffix("G"))
+
+
 def test_each_service_is_capped_below_the_virtual_machine_memory() -> None:
+    # The virtual machine has 8 GB; one service runs at a time, beside the OS and a small logger.
     for service in SERVICES:
-        assert _setting(service, "MemoryHigh") == "5G"
-        assert _setting(service, "MemoryMax") == "6G"
+        high, peak = _gib(_setting(service, "MemoryHigh")), _gib(_setting(service, "MemoryMax"))
+        assert high < peak <= 6.5
+        assert _setting(service, "MemorySwapMax") == "2G"
+
+
+def test_no_service_can_hold_the_shared_lock_for_ever() -> None:
+    for service in SERVICES:
+        assert _setting(service, "TimeoutStartSec") == "3h"
 
 
 def test_cache_paths_default_to_mnt_data_and_follow_the_settings_file() -> None:
     for service in SERVICES:
         text = (DEPLOY_DIR / service).read_text()
-        # The default comes first, so that the settings file read after it overrides it.
-        assert text.index("Environment=ARCHIVE_CACHE_ROOT=/mnt/data") < text.index(
-            "EnvironmentFile=-%h/.config/nwp-archive.env"
-        )
+        # systemd lets EnvironmentFile= override Environment=, so the settings file can move it.
+        assert "Environment=ARCHIVE_CACHE_ROOT=/mnt/data" in text
+        assert "EnvironmentFile=-%h/.config/nwp-archive.env" in text
         assert (_flag(service, "--cache-dir") or "").startswith("${ARCHIVE_CACHE_ROOT}/")
 
 
