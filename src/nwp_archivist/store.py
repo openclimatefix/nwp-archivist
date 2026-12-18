@@ -29,6 +29,7 @@ from nwp_archivist.products import (
     BOX_LON_MIN,
     Product,
 )
+from nwp_archivist.web_identity import WebIdentity
 
 # The first slot of every product's `init_time` axis. Every run's slot is its offset from here in
 # whole cycles, so the axis is sorted whatever order the runs are committed in.
@@ -128,12 +129,16 @@ class StoreLocation:
     Attributes:
         root: A local directory, or an `s3://bucket/prefix` address. Each product's repository is
             the `root/<product name>` directory or prefix.
-        s3_endpoint_url: A custom S3 endpoint, used to test against a local S3 server. `None`
-            means real AWS S3.
+        s3_endpoint_url: A custom S3 endpoint: Source Cooperative's data proxy
+            (`https://data.source.coop`), or a local S3 server in tests. `None` means real AWS S3.
+        web_identity: When set, S3 credentials come from exchanging a token file at a token
+            service (see `nwp_archivist.web_identity`). `None` means Icechunk reads the usual AWS
+            environment variables.
     """
 
     root: str
     s3_endpoint_url: str | None = None
+    web_identity: WebIdentity | None = None
 
     def storage(self, product_name: str) -> icechunk.Storage:
         """The Icechunk storage of one product's repository."""
@@ -151,7 +156,8 @@ class StoreLocation:
             endpoint_url=endpoint,
             allow_http=bool(endpoint and endpoint.startswith("http://")),
             force_path_style=endpoint is not None,
-            from_env=True,
+            from_env=None if self.web_identity else True,
+            get_credentials=self.web_identity,
             # Source Cooperative requires the bucket owner to get full control of what we write.
             write_headers={"x-amz-acl": "bucket-owner-full-control"},
         )

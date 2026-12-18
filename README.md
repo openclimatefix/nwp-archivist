@@ -29,6 +29,15 @@ uv run archive-record --cache-dir /mnt/data/nwp-archive-cache
   address. Each product is the repository `<root>/<product name>`.
 - `--cache-dir` holds cropped files until their run is committed (default
   `/mnt/data/nwp-archive-cache`).
+- **Source Cooperative:** set `ARCHIVE_STORE_ROOT=s3://jack-kelly/nwp-gb` and
+  `ARCHIVE_S3_ENDPOINT_URL=https://data.source.coop`, plus the three variables that Source
+  Cooperative's [automated-access page](https://docs.source.coop/automated-access) gives a service
+  account: `AWS_ENDPOINT_URL_STS=https://data.source.coop/.sts`,
+  `AWS_ROLE_ARN=arn:aws:iam::<service-account-id>:role/FullAccess`, and
+  `AWS_WEB_IDENTITY_TOKEN_FILE=<absolute path of the API key file>`. When all three are set, the
+  recorder exchanges the key for one-hour credentials itself (`nwp_archivist.web_identity`) and
+  again before they expire, because the AWS SDK for Rust inside Icechunk rejects the token service's
+  answer.
 - `SENTRY_DSN`, when set, sends faults and a cron check-in to Sentry. Without it, faults are logged
   at WARNING and the check-in does nothing.
 - `deploy/nwp-archive.service` and `deploy/nwp-archive.timer` are systemd user units for a

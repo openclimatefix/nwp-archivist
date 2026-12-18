@@ -23,6 +23,7 @@ from nwp_archivist.products import PRODUCTS
 from nwp_archivist.recorder import DEFAULT_MIN_FREE_BYTES, Recorder, RecorderConfig
 from nwp_archivist.reporting import make_reporter
 from nwp_archivist.store import StoreLocation
+from nwp_archivist.web_identity import web_identity_from_env
 
 DEFAULT_CACHE_DIR: Final[str] = "/mnt/data/nwp-archive-cache"
 REQUEST_TIMEOUT_SECONDS: Final[float] = 60.0
@@ -139,6 +140,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         store=StoreLocation(
             root=args.store_root,
             s3_endpoint_url=os.environ.get("ARCHIVE_S3_ENDPOINT_URL"),
+            web_identity=web_identity_from_env(),
         ),
         cache_dir=cache_dir,
         min_free_bytes=int(args.min_free_gib * 1024**3),
