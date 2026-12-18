@@ -11,7 +11,7 @@ expire.
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 from xml.etree import ElementTree
@@ -21,6 +21,9 @@ import icechunk
 
 _SESSION_NAME: Final[str] = "nwp-archivist"
 _TIMEOUT_SECONDS: Final[float] = 30.0
+# Icechunk renews credentials only about a minute before they expire, so a clock running slow by
+# more than that would send expired credentials. Reporting the expiry earlier leaves a margin.
+_RENEWAL_MARGIN: Final[timedelta] = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,11 @@ def parse_credentials(body: str) -> icechunk.S3StaticCredentials:
             raise ValueError(f"the token service's answer has no {name}")
         return text
 
-    expiration = datetime.fromisoformat(field("Expiration")).astimezone(UTC)
+    expiration = datetime.fromisoformat(field("Expiration"))
+    # A time without an offset is UTC in STS answers, not the machine's local time.
+    if expiration.tzinfo is None:
+        expiration = expiration.replace(tzinfo=UTC)
+    expiration = expiration.astimezone(UTC) - _RENEWAL_MARGIN
     return icechunk.S3StaticCredentials(
         access_key_id=field("AccessKeyId"),
         secret_access_key=field("SecretAccessKey"),

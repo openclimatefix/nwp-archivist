@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import ClassVar
 from urllib.parse import parse_qs
 
+import httpx
 import numpy as np
 import pytest
 
@@ -45,6 +46,16 @@ class _FakeTokenService(BaseHTTPRequestHandler):
         pass
 
 
+class _RefusingTokenService(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(403)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
 @pytest.fixture
 def token_service() -> Iterator[str]:
     _FakeTokenService.requests = []
@@ -66,7 +77,8 @@ def test_the_answer_is_read_without_its_role_arn() -> None:
     credentials = parse_credentials(ANSWER)
     assert credentials.access_key_id == "testing"
     assert credentials.session_token == "session-token"
-    assert credentials.expires_after == datetime(2026, 12, 18, 11, 14, 42, 218000, tzinfo=UTC)
+    # Five minutes before the stated expiry, so that a slightly slow clock still renews in time.
+    assert credentials.expires_after == datetime(2026, 12, 18, 11, 9, 42, 218000, tzinfo=UTC)
     # Icechunk refuses any time zone object but `datetime.timezone.utc`.
     assert credentials.expires_after is not None
     assert credentials.expires_after.tzinfo is UTC
@@ -78,6 +90,28 @@ def test_an_answer_in_the_aws_namespace_is_read_too() -> None:
         '<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">',
     )
     assert parse_credentials(namespaced).access_key_id == "testing"
+
+
+def test_an_expiry_without_an_offset_is_read_as_utc() -> None:
+    credentials = parse_credentials(ANSWER.replace("42.218Z", "42.218"))
+    assert credentials.expires_after == datetime(2026, 12, 18, 11, 9, 42, 218000, tzinfo=UTC)
+
+
+def test_a_refused_exchange_raises(tmp_path: Path, token_file: Path) -> None:
+    server = HTTPServer(("127.0.0.1", 0), _RefusingTokenService)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        identity = WebIdentity(
+            sts_endpoint_url=f"http://127.0.0.1:{server.server_port}/.sts",
+            role_arn="arn:aws:iam::x:role/FullAccess",
+            token_file=token_file,
+        )
+        with pytest.raises(httpx.HTTPStatusError) as raised:
+            identity()
+        assert "sck_example" not in str(raised.value)
+    finally:
+        server.shutdown()
 
 
 def test_an_answer_without_credentials_is_an_error() -> None:
