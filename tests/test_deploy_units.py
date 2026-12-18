@@ -31,10 +31,40 @@ def test_every_service_has_a_timer() -> None:
         assert (DEPLOY_DIR / service.replace(".service", ".timer")).exists()
 
 
+SHARED_LOCK: Final[str] = "/usr/bin/flock %t/nwp-archive-recorders.lock "
+
+
 def test_working_directory_holds_the_executable() -> None:
     for service in SERVICES:
         working_directory = _setting(service, "WorkingDirectory")
-        assert _setting(service, "ExecStart").startswith(f"{working_directory}/.venv/bin/")
+        command = _setting(service, "ExecStart").removeprefix(SHARED_LOCK)
+        assert command.startswith(f"{working_directory}/.venv/bin/archive-record ")
+
+
+def test_the_services_take_turns_through_one_shared_lock() -> None:
+    # Their memory peaks must never add up inside the 8 GB virtual machine.
+    for service in SERVICES:
+        assert _setting(service, "ExecStart").startswith(SHARED_LOCK)
+
+
+def test_each_service_is_capped_below_the_virtual_machine_memory() -> None:
+    for service in SERVICES:
+        assert _setting(service, "MemoryHigh") == "5G"
+        assert _setting(service, "MemoryMax") == "6G"
+
+
+def test_cache_paths_default_to_mnt_data_and_follow_the_settings_file() -> None:
+    for service in SERVICES:
+        text = (DEPLOY_DIR / service).read_text()
+        # The default comes first, so that the settings file read after it overrides it.
+        assert text.index("Environment=ARCHIVE_CACHE_ROOT=/mnt/data") < text.index(
+            "EnvironmentFile=-%h/.config/nwp-archive.env"
+        )
+        assert (_flag(service, "--cache-dir") or "").startswith("${ARCHIVE_CACHE_ROOT}/")
+
+
+def test_mogreps_uk_runs_two_fetch_workers() -> None:
+    assert _flag("nwp-archive-mogreps.service", "--fetch-processes") == "2"
 
 
 def test_each_service_has_its_own_cache_directory() -> None:
