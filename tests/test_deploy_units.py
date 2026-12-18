@@ -31,10 +31,51 @@ def test_every_service_has_a_timer() -> None:
         assert (DEPLOY_DIR / service.replace(".service", ".timer")).exists()
 
 
+SHARED_LOCK: Final[str] = "/usr/bin/flock %t/nwp-archive-recorders.lock "
+
+
 def test_working_directory_holds_the_executable() -> None:
     for service in SERVICES:
         working_directory = _setting(service, "WorkingDirectory")
-        assert _setting(service, "ExecStart").startswith(f"{working_directory}/.venv/bin/")
+        command = _setting(service, "ExecStart").removeprefix(SHARED_LOCK)
+        assert command.startswith(f"{working_directory}/.venv/bin/archive-record ")
+
+
+def test_the_services_take_turns_through_one_shared_lock() -> None:
+    # Their memory peaks must never add up inside the 8 GB virtual machine.
+    for service in SERVICES:
+        assert _setting(service, "ExecStart").startswith(SHARED_LOCK)
+
+
+def _gib(size: str) -> float:
+    assert size.endswith("G"), size
+    return float(size.removesuffix("G"))
+
+
+def test_each_service_is_capped_below_the_virtual_machine_memory() -> None:
+    # The virtual machine has 8 GB; one service runs at a time, beside the OS and a small logger.
+    for service in SERVICES:
+        high, peak = _gib(_setting(service, "MemoryHigh")), _gib(_setting(service, "MemoryMax"))
+        assert high < peak <= 6.5
+        assert _setting(service, "MemorySwapMax") == "2G"
+
+
+def test_no_service_can_hold_the_shared_lock_for_ever() -> None:
+    for service in SERVICES:
+        assert _setting(service, "TimeoutStartSec") == "3h"
+
+
+def test_cache_paths_default_to_mnt_data_and_follow_the_settings_file() -> None:
+    for service in SERVICES:
+        text = (DEPLOY_DIR / service).read_text()
+        # systemd lets EnvironmentFile= override Environment=, so the settings file can move it.
+        assert "Environment=ARCHIVE_CACHE_ROOT=/mnt/data" in text
+        assert "EnvironmentFile=-%h/.config/nwp-archive.env" in text
+        assert (_flag(service, "--cache-dir") or "").startswith("${ARCHIVE_CACHE_ROOT}/")
+
+
+def test_mogreps_uk_runs_two_fetch_workers() -> None:
+    assert _flag("nwp-archive-mogreps.service", "--fetch-processes") == "2"
 
 
 def test_each_service_has_its_own_cache_directory() -> None:

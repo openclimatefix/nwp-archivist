@@ -1,15 +1,32 @@
-# systemd user unit: one recording cycle. The timer starts it every 15 minutes.
-# Install: copy this file and nwp-archive.timer to ~/.config/systemd/user/, then
-#   systemctl --user daemon-reload && systemctl --user enable --now nwp-archive.timer
-# Settings (ARCHIVE_STORE_ROOT, optionally SENTRY_DSN) go in ~/.config/nwp-archive.env.
+# systemd user unit: one recording cycle of the four DWD products. The timer starts it every 15 minutes.
+# Install: copy the three services and three timers in this folder to ~/.config/systemd/user/, then
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now nwp-archive.timer nwp-archive-mogreps.timer nwp-archive-mogreps-g.timer
+# Settings go in ~/.config/nwp-archive.env, which all three services read; see
+# nwp-archive.env.example.
+#
+# The three services take turns: each waits for the shared lock %t/nwp-archive-recorders.lock before
+# its cycle starts, so their memory peaks never add up. That lets them share an 8 GB virtual machine
+# with other work. A DWD cycle waits for at most one MOGREPS cycle, usually minutes and at most the
+# MOGREPS units' 3-hour timeout, which is small against DWD's 24-hour retention.
 [Unit]
 Description=Record one cycle of DWD ensemble weather products
 
 [Service]
 Type=oneshot
 WorkingDirectory=%h/dev/nwp-archivist
+# The folder that holds the cache directories. ~/.config/nwp-archive.env may override it.
+Environment=ARCHIVE_CACHE_ROOT=/mnt/data
 EnvironmentFile=-%h/.config/nwp-archive.env
-ExecStart=%h/dev/nwp-archivist/.venv/bin/archive-record --cache-dir /mnt/data/nwp-archive-cache
-# The first cycle downloads many files. The timer does not start a second cycle while one runs.
-TimeoutStartSec=infinity
+ExecStart=/usr/bin/flock %t/nwp-archive-recorders.lock %h/dev/nwp-archivist/.venv/bin/archive-record --cache-dir ${ARCHIVE_CACHE_ROOT}/nwp-archive-cache
+# A hung cycle is killed after 3 hours, including any wait for the shared lock, so that it cannot
+# hold the lock and stop the other two services for ever. The longest DWD cycle in a week on the
+# workstation took 6 minutes. The timer does not start a second cycle while one runs.
+TimeoutStartSec=3h
+# Above MemoryHigh the kernel reclaims this service's memory and slows it. Above MemoryMax it moves
+# the service's memory to swap, up to MemorySwapMax, and then ends the cycle. The largest DWD peak
+# measured on the workstation was 5.3 GB, which may include file cache.
+MemoryHigh=5.5G
+MemoryMax=6.5G
+MemorySwapMax=2G
 Nice=10
